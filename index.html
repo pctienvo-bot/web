@@ -8255,3 +8255,58 @@ else document.addEventListener("DOMContentLoaded",boot);
   setInterval(killTrailer, 800);
 })();
 </script>
+<!-- ===== XÓA SẠCH TRANG TRÍ GIÁNG SINH (dán trước </body>) ===== -->
+<style id="remove-xmas-css">
+  /* Ẩn và xóa mọi thành phần Noel */
+  #xmasLights,
+  #xmasSnow,
+  .xmas-deco,
+  #xmasToggle,
+  #xmasPowerBtn,
+  #topNoelBtn,
+  .snowflake,
+  .xmas-item,
+  #spaceBg6D .nebula { /* nếu muốn bỏ luôn ánh sáng Noel */ }
+  #xmasLights,
+  #xmasSnow,
+  .xmas-deco,
+  #xmasToggle,
+  #xmasPowerBtn,
+  #topNoelBtn,
+  .snowflake,
+  .xmas-item {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  /* Bỏ class tắt Noel cũ để nền không bị tối */
+  body.noel-off::after {
+    opacity: .5 !important;
+  }
+</style>
+
+<script>
+(function(){
+  function killXmas(){
+    // Xóa các phần tử Noel
+    document.querySelectorAll(
+      "#xmasLights, #xmasSnow, .xmas-deco, #xmasToggle, #xmasPowerBtn, #topNoelBtn, .snowflake, .xmas-item"
+    ).forEach(el => el.remove());
+
+    // Xóa nút Noel trong header nếu còn nằm trong .header-actions
+    document.querySelectorAll(".header-actions button").forEach(btn => {
+      const t = (btn.textContent || "").trim().toLowerCase();
+      if(t.includes("noel")) btn.remove();
+    });
+
+    // Xóa class noel-off nếu có
+    document.body.classList.remove("noel-off", "xmas-off");
+    localStorage.removeItem("mof_noel_enabled_v2");
+    localStorage.removeItem("mof_xmas_off");
+  }
+
+  killXmas();
+  window.addEventListener("hashchange", () => setTimeout(killXmas, 150));
+  setInterval(killXmas, 800);
+})();
+</script>

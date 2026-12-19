@@ -8236,3 +8236,22 @@ else document.addEventListener("DOMContentLoaded",boot);
   requestAnimationFrame(tick);
 })();
 </script>
+<!-- ===== XÓA KHUNG TRAILER GÓC DƯỚI (dán trước </body>) ===== -->
+<style id="remove-trailer-css">
+  #amTrailer,
+  .am-trailer,
+  .mc-trailer {
+    display: none !important;
+  }
+</style>
+
+<script>
+(function(){
+  function killTrailer(){
+    document.querySelectorAll("#amTrailer, .am-trailer, .mc-trailer").forEach(el => el.remove());
+  }
+  killTrailer();
+  window.addEventListener("hashchange", () => setTimeout(killTrailer, 150));
+  setInterval(killTrailer, 800);
+})();
+</script>

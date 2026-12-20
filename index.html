@@ -8846,3 +8846,179 @@ else document.addEventListener("DOMContentLoaded",boot);
   setInterval(killNetlifyBadge, 800);
 })();
 </script>
+<!-- ===== SỬA LỖI API POSTER + PHÂN TRANG + LƯU TRẠNG THÁI ADMIN (dán trước </body>) ===== -->
+<script>
+(function(){
+  if(window.__MOF_FIX_API_STATE__) return;
+  window.__MOF_FIX_API_STATE__ = true;
+
+  const $  = (s,r=document)=>r.querySelector(s);
+  const $$ = (s,r=document)=>Array.from(r.querySelectorAll(s));
+
+  /* ===== 1. SỬA LỖI posterUrl(p) KHI p KHÔNG PHẢI CHUỖI ===== */
+  window.posterUrl = function(p){
+    if(!p || typeof p !== "string" || !p.trim()){
+      return "https://via.placeholder.com/300x450/161a24/9aa3b5?text=No+Poster";
+    }
+    const s = p.trim();
+    if(s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:")) return s;
+    return "https://image.tmdb.org/t/p/" + s;
+  };
+
+  /* Sửa mọi nơi gọi posterUrl cũ nếu nó bị thay bằng biến khác */
+  window.safePoster = window.posterUrl;
+
+  /* ===== 2. LƯU & KHÔI PHỤC TRẠNG THÁI ADMIN / 20 POSTER ĐANG CHỜ ===== */
+  const K_PENDING  = "mof_api_pending_v2";
+  const K_CONFIRM  = "mof_api_confirmed_v2";
+  const K_APIURL   = "mof_api_url_v2";
+  const K_TAB      = "mof_api_tab_v2";
+  const K_ADMIN_ST = "mof_admin_state_v2";
+
+  function saveApiState(){
+    try{
+      const pending = window.API_PENDING || [];
+      const confirmed = window.API_CONFIRMED || [];
+      const url = window.API_URL || ($("#pfUrl") ? $("#pfUrl").value : "");
+      const tab = window.API_TAB || "api";
+      localStorage.setItem(K_PENDING, JSON.stringify(pending));
+      localStorage.setItem(K_CONFIRM, JSON.stringify(confirmed));
+      localStorage.setItem(K_APIURL, JSON.stringify(url));
+      localStorage.setItem(K_TAB, JSON.stringify(tab));
+    }catch(e){}
+  }
+
+  function loadApiState(){
+    try{
+      const p = JSON.parse(localStorage.getItem(K_PENDING)||"null");
+      const c = JSON.parse(localStorage.getItem(K_CONFIRM)||"null");
+      const u = JSON.parse(localStorage.getItem(K_APIURL)||"null");
+      const t = JSON.parse(localStorage.getItem(K_TAB)||"null");
+      if(Array.isArray(p)) window.API_PENDING = p;
+      if(Array.isArray(c)) window.API_CONFIRMED = c;
+      if(u) window.API_URL = u;
+      if(t) window.API_TAB = t;
+    }catch(e){}
+  }
+  loadApiState();
+
+  /* Lưu trạng thái admin mỗi khi có thay đổi */
+  function saveAllAdminState(){
+    try{
+      // Phim
+      const movies = window.MOVIES || JSON.parse(localStorage.getItem("mof_movies_v1")||"[]");
+      localStorage.setItem("mof_movies_v1", JSON.stringify(movies));
+      // Chủ đề
+      const topics = JSON.parse(localStorage.getItem("am_topics_v1")||"null");
+      if(topics) localStorage.setItem("am_topics_v1", JSON.stringify(topics));
+      // Trạng thái API
+      saveApiState();
+    }catch(e){}
+  }
+
+  /* Tự động lưu mỗi 1.5 giây nếu admin đang thao tác */
+  setInterval(saveAllAdminState, 1500);
+  window.addEventListener("beforeunload", saveAllAdminState);
+
+  /* ===== 3. SỬA PHÂN TRANG API + LẤY ĐỦ CÁC TRANG ===== */
+  function getPage(url){
+    const m = String(url||"").match(/[?&]page=(\d+)/);
+    return m ? +m[1] : 1;
+  }
+  function setPage(url, page){
+    url = String(url||"");
+    if(/[?&]page=\d+/.test(url)){
+      return url.replace(/([?&]page=)\d+/, `$1${page}`);
+    }
+    return url + (url.includes("?") ? "&" : "?") + "page=" + page;
+  }
+
+  /* Can thiệp nút "Lấy 20 phim" / "Trang tiếp" / "Trang trước" để lưu & tải đúng */
+  document.addEventListener("click", function(e){
+    const btn = e.target.closest("#pfFetch, #pfNext, #pfPrev");
+    if(!btn) return;
+
+    const inp = $("#pfUrl");
+    if(!inp) return;
+
+    if(btn.id === "pfNext"){
+      const cur = getPage(inp.value);
+      inp.value = setPage(inp.value, cur + 1);
+      window.API_URL = inp.value;
+      saveApiState();
+      const pageEl = $("#pfPage");
+      if(pageEl) pageEl.textContent = cur + 1;
+    }
+    if(btn.id === "pfPrev"){
+      const cur = Math.max(1, getPage(inp.value) - 1);
+      inp.value = setPage(inp.value, cur);
+      window.API_URL = inp.value;
+      saveApiState();
+      const pageEl = $("#pfPage");
+      if(pageEl) pageEl.textContent = cur;
+    }
+    if(btn.id === "pfFetch"){
+      window.API_URL = inp.value;
+      saveApiState();
+    }
+  }, true);
+
+  /* Ghi lại dữ liệu mỗi khi API_PENDING / API_CONFIRMED thay đổi (bằng cách bọc render) */
+  const _oldRender = window.renderCurrentPage;
+  window.renderCurrentPage = function(){
+    if(typeof _oldRender === "function") _oldRender();
+    const h = (location.hash||"").replace(/^#/,"");
+    if(h.startsWith("/admin")){
+      // Khôi phục lại danh sách đang chờ nếu biến global bị reset
+      loadApiState();
+      // Vẽ lại giao diện sửa poster nếu đang ở tab đó
+      if(h === "/admin/api" && window.API_TAB === "poster"){
+        setTimeout(()=>{
+          const box = $("#pfPosterList");
+          if(box && (!box.innerHTML.trim() || box.textContent.includes("Chưa có phim"))){
+            if(typeof window.paintPosters === "function") window.paintPosters();
+          }
+        }, 150);
+      }
+    }
+  };
+
+  /* ===== 4. LƯU TRẠNG THÁI KHI ADMIN SỬA POSTER ===== */
+  document.addEventListener("input", function(e){
+    if(e.target.closest("#pfPosterList")){
+      saveApiState();
+    }
+  }, true);
+
+  document.addEventListener("click", function(e){
+    if(e.target.closest("#pfPosterList, #pfYes, #pfNo, #pfConfirm")){
+      saveApiState();
+    }
+  }, true);
+
+  /* ===== 5. HIỂN THỊ LẠI 20 POSTER ĐANG CHỜ KHI MỞ LẠI WEB ===== */
+  function restorePendingPostersOnLoad(){
+    loadApiState();
+    const h = (location.hash||"").replace(/^#/,"");
+    if(h === "/admin/api"){
+      setTimeout(()=>{
+        const box = $("#pfPosterList");
+        if(box && (window.API_CONFIRMED||[]).length){
+          if(typeof window.paintPosters === "function") window.paintPosters();
+        }
+      }, 300);
+    }
+  }
+
+  window.addEventListener("hashchange", ()=>setTimeout(restorePendingPostersOnLoad, 200));
+  setTimeout(restorePendingPostersOnLoad, 500);
+
+  /* API phụ trợ */
+  window.MOFAdminState = {
+    save: saveAllAdminState,
+    load: loadApiState,
+    saveApi: saveApiState,
+    getPage, setPage
+  };
+})();
+</script>

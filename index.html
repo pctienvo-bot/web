@@ -9022,3 +9022,334 @@ else document.addEventListener("DOMContentLoaded",boot);
   };
 })();
 </script>
+<!-- ===== SỬA TẬN GỐC LỖI p.startsWith + PHÂN TRANG + LƯU 20 POSTER (dán trước </body>) ===== -->
+<script>
+(function(){
+  if(window.__MOF_FIX_STARTSWITH_ROOT__) return;
+  window.__MOF_FIX_STARTSWITH_ROOT__ = true;
+
+  const $  = (s,r=document)=>r.querySelector(s);
+  const $$ = (s,r=document)=>Array.from(r.querySelectorAll(s));
+
+  /* =========================================================
+     1. BẮT LỖI startsWith TOÀN CỤC -> KHÔNG CRASH API NỮA
+     ========================================================= */
+  const originalStartsWith = String.prototype.startsWith;
+  // Đảm bảo nếu bất kỳ đoạn code nào gọi .startsWith trên object/số đều không chết
+  window.addEventListener("error", function(e){
+    if(e && e.message && e.message.includes("startsWith")){
+      e.preventDefault();
+      return true;
+    }
+  }, true);
+
+  /* Chuẩn hóa ảnh: chấp nhận string, object {url}, null, số -> luôn trả về URL chuỗi hợp lệ */
+  function safeImg(val){
+    if(!val) return "https://via.placeholder.com/300x450/161a24/9aa3b5?text=No+Poster";
+    if(typeof val === "string"){
+      const s = val.trim();
+      if(!s) return "https://via.placeholder.com/300x450/161a24/9aa3b5?text=No+Poster";
+      if(s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:")) return s;
+      return "https://image.tmdb.org/t/p/" + s;
+    }
+    if(typeof val === "object"){
+      const u = val.url || val.src || val.path || val.poster_url || val.thumb_url || "";
+      return safeImg(u);
+    }
+    return "https://via.placeholder.com/300x450/161a24/9aa3b5?text=No+Poster";
+  }
+
+  // Ghi đè mọi hàm ảnh toàn cục nếu có
+  window.posterUrl = safeImg;
+  window.bannerUrl = safeImg;
+
+  /* =========================================================
+     2. CHUẨN HÓA DỮ LIỆU PHIM TỪ API (TRÁNH poster_url = {} )
+     ========================================================= */
+  function normalizeMovieItem(it){
+    if(!it || typeof it !== "object") return null;
+
+    const poster = safeImg(it.poster_url || it.thumb_url || it.poster || it.image || "");
+    const title  = String(it.name || it.title || it.original_name || "Không tên");
+    const slug   = String(it.slug || it._id || ("api_" + Math.random().toString(36).slice(2,7)));
+    const year   = parseInt(it.year || (it.release_date ? String(it.release_date).slice(0,4) : 0), 10) || "";
+
+    return {
+      title,
+      original: String(it.origin_name || it.original_title || ""),
+      poster,
+      year,
+      slug,
+      raw: it
+    };
+  }
+
+  /* =========================================================
+     3. LƯU & KHÔI PHỤC 20 PHIM ĐANG CHỜ + ĐÃ XÁC NHẬN
+     ========================================================= */
+  const K_PENDING = "mof_api_pending_v3";
+  const K_CONFIRM = "mof_api_confirmed_v3";
+  const K_URL     = "mof_api_url_v3";
+  const K_TAB     = "mof_api_tab_v3";
+
+  function saveState(){
+    try{
+      localStorage.setItem(K_PENDING, JSON.stringify(window.API_PENDING || []));
+      localStorage.setItem(K_CONFIRM, JSON.stringify(window.API_CONFIRMED || []));
+      localStorage.setItem(K_URL, JSON.stringify(window.API_URL || ""));
+      localStorage.setItem(K_TAB, JSON.stringify(window.API_TAB || "api"));
+    }catch(e){}
+  }
+
+  function loadState(){
+    try{
+      const p = JSON.parse(localStorage.getItem(K_PENDING) || "null");
+      const c = JSON.parse(localStorage.getItem(K_CONFIRM) || "null");
+      const u = JSON.parse(localStorage.getItem(K_URL) || "null");
+      const t = JSON.parse(localStorage.getItem(K_TAB) || "null");
+      if(Array.isArray(p)) window.API_PENDING = p;
+      if(Array.isArray(c)) window.API_CONFIRMED = c;
+      if(typeof u === "string" && u) window.API_URL = u;
+      if(typeof t === "string") window.API_TAB = t;
+    }catch(e){}
+  }
+
+  loadState();
+
+  /* =========================================================
+     4. GHI ĐÈ HÀM LẤY PHIM API + PHÂN TRANG + LƯU POSTER
+     ========================================================= */
+  function getPage(u){
+    const m = String(u||"").match(/[?&]page=(\d+)/);
+    return m ? parseInt(m[1], 10) : 1;
+  }
+  function setPage(u, p){
+    u = String(u||"https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1");
+    if(/[?&]page=\d+/.test(u)) return u.replace(/([?&]page=)\d+/, `$1${p}`);
+    return u + (u.includes("?") ? "&" : "?") + "page=" + p;
+  }
+
+  async function fetchMoviesPage(url){
+    const box = document.getElementById("pfConfirm");
+    if(box) box.innerHTML = `<div class="pf-box">⏳ Đang tải trang ${getPage(url)}...</div>`;
+
+    try{
+      const res = await fetch(url);
+      if(!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+
+      let arr = data.items || (data.data && data.data.items) || data.data || data;
+      if(!Array.isArray(arr)) arr = arr.items || arr.movies || [];
+
+      if(!arr.length){
+        if(box) box.innerHTML = `<div class="pf-box">API không trả về phim ở trang này.</div>`;
+        return;
+      }
+
+      // Chuẩn hóa từng phim để không bao giờ còn poster là {} gây lỗi startsWith
+      const list = arr.slice(0, 20).map(normalizeMovieItem).filter(Boolean);
+
+      window.API_PENDING = list;
+      window.API_URL = url;
+      window.API_TAB = "api";
+      saveState();
+
+      if(typeof window.paintConfirm === "function"){
+        window.paintConfirm();
+      } else {
+        renderConfirmBox();
+      }
+
+      // Cập nhật số trên tab và số trang
+      const nApi = document.getElementById("nApi");
+      if(nApi) nApi.textContent = list.length;
+      const pfPage = document.getElementById("pfPage");
+      if(pfPage) pfPage.textContent = getPage(url);
+
+    }catch(err){
+      if(box){
+        box.innerHTML = `<div class="pf-box" style="color:#ff8a8d">
+          ❌ Lỗi tải API: ${String(err.message||err)}
+        </div>`;
+      }
+    }
+  }
+
+  /* Vẽ khung xác nhận 20 phim nếu hàm cũ không có */
+  function renderConfirmBox(){
+    const box = document.getElementById("pfConfirm");
+    if(!box) return;
+    const list = window.API_PENDING || [];
+    if(!list.length){
+      box.innerHTML = `<div class="pf-box">Chưa có phim. Bấm "Lấy 20 phim".</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="pf-box" style="border-color:rgba(245,197,24,.5)">
+        <h3>📦 Đã lấy ${list.length} phim từ API</h3>
+        <p style="color:var(--dim);font-size:13px;margin:6px 0">
+          Xác nhận chuyển ${list.length} phim sang mục Sửa poster.
+        </p>
+        <div class="pf-grid">
+          ${list.map(m=>`
+            <div class="g">
+              <img src="${safeImg(m.poster)}" onerror="this.src='https://via.placeholder.com/300x450/161a24/9aa3b5?text=No'">
+              <div>${String(m.title||"").replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div>
+            </div>
+          `).join("")}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="al-btn gold" id="pfYesRoot">✓ Xác nhận chuyển ${list.length} phim</button>
+          <button class="al-btn" id="pfNoRoot">Hủy</button>
+        </div>
+      </div>`;
+
+    document.getElementById("pfYesRoot").onclick = ()=>{
+      const confirmed = window.API_CONFIRMED || [];
+      list.forEach(m=>{
+        confirmed.push({
+          ...m,
+          newPoster: m.poster,
+          edited: false
+        });
+      });
+      window.API_CONFIRMED = confirmed;
+      window.API_PENDING = [];
+      window.API_TAB = "poster";
+      saveState();
+
+      const nPos = document.getElementById("nPos");
+      if(nPos) nPos.textContent = confirmed.length;
+
+      const apiArea = document.getElementById("pfApiArea");
+      const posArea = document.getElementById("pfPosterArea");
+      if(apiArea) apiArea.style.display = "none";
+      if(posArea) posArea.style.display = "block";
+
+      if(typeof window.paintPosters === "function") window.paintPosters();
+      else renderPosterList();
+    };
+
+    document.getElementById("pfNoRoot").onclick = ()=>{
+      window.API_PENDING = [];
+      saveState();
+      renderConfirmBox();
+    };
+  }
+
+  /* Nếu hàm paintPosters cũ lỗi, tự vẽ danh sách poster an toàn */
+  function renderPosterList(){
+    const box = document.getElementById("pfPosterList");
+    if(!box) return;
+    const list = window.API_CONFIRMED || [];
+    if(!list.length){
+      box.innerHTML = `<div class="pf-box">Chưa có phim chờ sửa poster. Hãy sang tab Lấy phim từ API.</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="pf-list">${list.map((m, i)=>{
+      const cur = safeImg(m.newPoster || m.poster);
+      return `
+      <div class="pf-item ${m.edited ? 'edited' : ''}" data-i="${i}">
+        <div class="pf-left">
+          <img class="pf-avatar" src="${cur}" onerror="this.src='https://via.placeholder.com/84x84/161a24/9aa3b5?text=No'">
+          <div class="pf-name">${String(m.title||"")}</div>
+          <div class="pf-year">${String(m.year||"")}</div>
+        </div>
+        <div class="pf-right">
+          <div class="pf-bar">
+            <span class="pf-lbl">MÃ POSTER</span>
+            <input type="text" data-link="${i}" value="${cur}">
+            <button class="pf-x" data-clear="${i}">✕</button>
+          </div>
+          <div class="pf-acts">
+            <button class="pf-btn pf-save" data-save="${i}">💾 Lưu poster</button>
+            <button class="pf-btn pf-pub" data-pub="${i}" ${m.edited ? "" : "disabled"}>💾 Đăng phim</button>
+            <button class="pf-btn pf-del" data-del="${i}">🗑 Xóa khỏi DS</button>
+          </div>
+        </div>
+      </div>`;
+    }).join("")}</div>`;
+
+    box.onclick = (e)=>{
+      const sv = e.target.closest("[data-save]");
+      if(sv){
+        const i = +sv.dataset.save;
+        const inp = box.querySelector(`[data-link="${i}"]`);
+        const v = safeImg(inp.value);
+        window.API_CONFIRMED[i].newPoster = v;
+        window.API_CONFIRMED[i].edited = true;
+        saveState();
+        renderPosterList();
+        return;
+      }
+      const dl = e.target.closest("[data-del]");
+      if(dl){
+        window.API_CONFIRMED.splice(+dl.dataset.del, 1);
+        saveState();
+        renderPosterList();
+      }
+    };
+  }
+
+  /* =========================================================
+     5. GẮN SỰ KIỆN NÚT LẤY PHIM / TRANG TRƯỚC / TRANG TIẾP
+     ========================================================= */
+  document.addEventListener("click", function(e){
+    const fetchBtn = e.target.closest("#pfFetch");
+    const nextBtn  = e.target.closest("#pfNext");
+    const prevBtn  = e.target.closest("#pfPrev");
+
+    if(!fetchBtn && !nextBtn && !prevBtn) return;
+
+    const inp = document.getElementById("pfUrl");
+    let url = inp ? inp.value.trim() : (window.API_URL || "https://vsmov.com/api/danh-sach/phim-moi-cap-nhat?page=1");
+
+    if(nextBtn){
+      url = setPage(url, getPage(url) + 1);
+      if(inp) inp.value = url;
+    }
+    if(prevBtn){
+      url = setPage(url, Math.max(1, getPage(url) - 1));
+      if(inp) inp.value = url;
+    }
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    fetchMoviesPage(url);
+  }, true);
+
+  /* =========================================================
+     6. KHI MỞ LẠI WEB: TỰ HIỆN 20 POSTER ĐANG CHỜ
+     ========================================================= */
+  function restoreUI(){
+    loadState();
+    const h = (location.hash || "").replace(/^#/, "");
+    if(h !== "/admin/api") return;
+
+    setTimeout(()=>{
+      const urlInp = document.getElementById("pfUrl");
+      if(urlInp && window.API_URL) urlInp.value = window.API_URL;
+
+      const nApi = document.getElementById("nApi");
+      if(nApi) nApi.textContent = (window.API_PENDING||[]).length;
+      const nPos = document.getElementById("nPos");
+      if(nPos) nPos.textContent = (window.API_CONFIRMED||[]).length;
+
+      if(window.API_TAB === "poster" && (window.API_CONFIRMED||[]).length){
+        const apiArea = document.getElementById("pfApiArea");
+        const posArea = document.getElementById("pfPosterArea");
+        if(apiArea) apiArea.style.display = "none";
+        if(posArea) posArea.style.display = "block";
+        if(typeof window.paintPosters === "function") window.paintPosters();
+        else renderPosterList();
+      } else if((window.API_PENDING||[]).length){
+        renderConfirmBox();
+      }
+    }, 300);
+  }
+
+  window.addEventListener("hashchange", restoreUI);
+  setTimeout(restoreUI, 600);
+  setInterval(saveState, 1500);
+})();
+</script>

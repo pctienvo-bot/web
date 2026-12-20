@@ -8786,3 +8786,63 @@ else document.addEventListener("DOMContentLoaded",boot);
   else loop(performance.now());
 })();
 </script>
+<!-- ===== XÓA NÚT "Powered by Netlify" (dán trước </body>) ===== -->
+<style id="remove-netlify-badge-css">
+  /* Ẩn mọi dạng badge "Powered by Netlify" */
+  a[href*="netlify.com"],
+  a[href*="netlify.app"],
+  .netlify-badge,
+  #netlify-badge,
+  [class*="netlify-badge"],
+  iframe[src*="netlify"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* Nếu Netlify chèn badge dạng thẻ div/span chứa chữ */
+  body > div[style*="fixed"][style*="bottom"],
+  body > a[style*="fixed"][style*="bottom"] {
+    display: none !important;
+  }
+</style>
+
+<script>
+(function(){
+  function killNetlifyBadge(){
+    // Xóa theo link hoặc chữ
+    document.querySelectorAll("a, div, span, button, aside").forEach(el=>{
+      const t = (el.textContent || "").trim().toLowerCase();
+      if(t === "powered by netlify" || t.includes("powered by netlify")){
+        el.remove();
+      }
+    });
+
+    // Xóa nếu có href chứa netlify.com
+    document.querySelectorAll('a[href*="netlify.com"], a[href*="netlify.app"]').forEach(el=>{
+      if((el.textContent||"").toLowerCase().includes("netlify")) el.remove();
+    });
+
+    // Đưa cục AI vào góc đúng, dấu X đỏ nằm sát góc trên phải cục AI
+    const fab = document.getElementById("ai8Fab");
+    const closeBtn = document.getElementById("ai8FabClose");
+    if(fab){
+      fab.style.right = "18px";
+      fab.style.bottom = "18px";
+      fab.style.left = "auto";
+      fab.style.top = "auto";
+      if(closeBtn){
+        closeBtn.style.top = "-4px";
+        closeBtn.style.right = "-4px";
+        closeBtn.style.left = "auto";
+        closeBtn.style.bottom = "auto";
+      }
+    }
+  }
+
+  killNetlifyBadge();
+  window.addEventListener("hashchange", () => setTimeout(killNetlifyBadge, 150));
+  setInterval(killNetlifyBadge, 800);
+})();
+</script>

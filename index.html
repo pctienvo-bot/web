@@ -9468,3 +9468,133 @@ else document.addEventListener("DOMContentLoaded",boot);
   }, false);
 })();
 </script>
+<!-- ===== TỰ NHẬN DIỆN PHIM ĐÃ CÓ + TỰ LOẠI BỎ KHI LẤY API/ĐĂNG PHIM (dán trước </body>) ===== -->
+<script>
+(function(){
+  if(window.__MOF_DUP_DETECT__) return;
+  window.__MOF_DUP_DETECT__ = true;
+
+  const LS_M = "mof_movies_v1";
+  const BAD_MSGS = new Set();
+
+  function getMovies(){
+    if(window.MOVIES && window.MOVIES.length) return window.MOVIES;
+    try{ return JSON.parse(localStorage.getItem(LS_M)||"[]"); }catch(e){ return []; }
+  }
+
+  function norm(s){
+    return String(s||"")
+      .toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+      .replace(/[^a-z0-9]+/g," ")
+      .trim();
+  }
+
+  /* Tạo khóa nhận diện duy nhất cho 1 phim */
+  function movieKey(m){
+    if(!m) return "";
+    const slug = (m.slug || (m.raw && m.raw.slug) || m.id || "").toString().trim().toLowerCase();
+    if(slug && slug.length > 2 && !slug.startsWith("api")) return "slug:" + slug;
+    const t = norm(m.title || m.name || "");
+    const y = m.year || "";
+    return "title:" + t + "|" + y;
+  }
+
+  /* Lấy danh sách khóa của các phim ĐÃ CÓ trong kho */
+  function existingKeys(){
+    const set = new Set();
+    getMovies().forEach(m=>{
+      const k = movieKey(m);
+      if(k) set.add(k);
+      if(m.slug) set.add("slug:" + String(m.slug).toLowerCase());
+      const t = norm(m.title || m.name || "");
+      if(t) set.add("title:" + t + "|" + (m.year||""));
+    });
+    return set;
+  }
+
+  /* Thông báo loại bỏ phim trùng */
+  function toastDup(msg){
+    const t = document.getElementById("toast");
+    if(t){
+      t.textContent = msg;
+      t.className = "toast show";
+      clearTimeout(t._tm);
+      t._tm = setTimeout(()=>t.classList.remove("show"), 2600);
+    } else {
+      console.log(msg);
+    }
+  }
+
+  /* ===== 1. TỰ LỌC PHIM TRÙNG KHI LẤY TỪ API (API_PENDING) ===== */
+  function filterPending(){
+    const pending = window.API_PENDING || [];
+    if(!pending.length) return;
+
+    const exist = existingKeys();
+    const seenInPending = new Set();
+    const kept = [];
+    let removed = 0;
+
+    pending.forEach(m=>{
+      const k = movieKey(m);
+      const keySlug = m.slug ? "slug:" + String(m.slug).toLowerCase() : "";
+      const keyTitle = "title:" + norm(m.title||"") + "|" + (m.year||"");
+
+      const isDup = exist.has(k) || (keySlug && exist.has(keySlug)) || exist.has(keyTitle)
+                    || (k && seenInPending.has(k))
+                    || (keyTitle && seenInPending.has(keyTitle));
+
+      if(isDup){
+        removed++;
+      } else {
+        kept.push(m);
+        if(k) seenInPending.add(k);
+        if(keyTitle) seenInPending.add(keyTitle);
+      }
+    });
+
+    if(removed > 0){
+      window.API_PENDING = kept;
+      try{ localStorage.setItem("mof_api_pending_v3", JSON.stringify(kept)); }catch(e){}
+      toastDup(`Đã tự loại bỏ ${removed} phim trùng với kho hiện có.`);
+      // Vẽ lại khung xác nhận nếu đang mở
+      const yesBtn = document.getElementById("pfYes") || document.getElementById("pfYesRoot");
+      if(yesBtn){
+        const txt = yesBtn.textContent.replace(/\d+/g, kept.length);
+        yesBtn.textContent = txt;
+      }
+    }
+  }
+
+  /* ===== 2. CHẶN THÊM TRÙNG KHI BẤM ĐĂNG PHIM ===== */
+  const _oldPublish = window.publishMovie;
+  if(typeof _oldPublish === "function"){
+    window.publishMovie = function(i){
+      const confirmed = window.API_CONFIRMED || [];
+      const m = confirmed[i];
+      if(m){
+        const exist = existingKeys();
+        const k = movieKey(m);
+        const keyTitle = "title:" + norm(m.title||"") + "|" + (m.year||"");
+        if(exist.has(k) || exist.has(keyTitle)){
+          confirmed.splice(i, 1);
+          try{ localStorage.setItem("mof_api_confirmed_v3", JSON.stringify(confirmed)); }catch(e){}
+          toastDup(`Phim "${m.title||""}" đã có trong kho — đã tự loại bỏ, không thêm trùng.`);
+          if(typeof window.paintPosters === "function") window.paintPosters();
+          return;
+        }
+      }
+      return _oldPublish(i);
+    };
+  }
+
+  /* ===== 3. TỰ ĐỘNG KIỂM TRA ĐỊNH KỲ KHI ĐANG Ở TAB API ===== */
+  setInterval(()=>{
+    const h = (location.hash||"").replace(/^#/,"");
+    if(h === "/admin/api") filterPending();
+  }, 1200);
+
+  window.MOFDup = { filterPending, movieKey, existingKeys };
+})();
+</script>

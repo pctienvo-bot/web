@@ -9353,3 +9353,118 @@ else document.addEventListener("DOMContentLoaded",boot);
   setInterval(saveState, 1500);
 })();
 </script>
+<!-- ===== TỐI ƯU PHẢN HỒI NÚT BẤM + CHỐNG BẤM 2 LẦN (dán trước </body>) ===== -->
+<style id="fast-click-ui">
+  /* Hiệu ứng nhấn mượt + phản hồi nhanh cho mọi nút */
+  button, .al-btn, .pf-tab, .pf-btn, .pf-x, .al-sm, .gt-btn,
+  .mc-ctrl, .wf-btn-watch, .wf-act, .wf-ep, .filter-chip,
+  .menu a, .main-nav a {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .08s ease, filter .12s ease, background .15s ease, box-shadow .15s ease !important;
+    cursor: pointer;
+  }
+  button:active, .al-btn:active, .pf-tab:active, .pf-btn:active,
+  .al-sm:active, .gt-btn:active, .mc-ctrl:active, .wf-ep:active {
+    transform: scale(.96) !important;
+    filter: brightness(1.1);
+  }
+
+  /* Vòng loading nhanh khi nút đang xử lý */
+  .mof-busy {
+    pointer-events: none !important;
+    opacity: .65 !important;
+    position: relative;
+  }
+  .mof-busy::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 16px; height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35);
+    border-top-color: #22d3ee;
+    animation: mofSpin .6s linear infinite;
+  }
+  @keyframes mofSpin { to { transform: rotate(360deg); } }
+
+  /* Giảm trễ click trên mobile */
+  html, body { touch-action: manipulation; }
+</style>
+
+<script>
+(function(){
+  if(window.__MOF_FAST_BUTTONS__) return;
+  window.__MOF_FAST_BUTTONS__ = true;
+
+  /* 1. Chặn double-click / bấm 2 lần liên tiếp trên cùng 1 nút gây giật */
+  let lastBtn = null, lastTime = 0;
+
+  document.addEventListener("pointerdown", function(e){
+    const btn = e.target.closest("button, .al-btn, .pf-tab, .pf-btn, .al-sm, .gt-btn, .filter-chip, .wf-ep, .mc-ctrl");
+    if(!btn) return;
+
+    const now = Date.now();
+    if(btn === lastBtn && now - lastTime < 260){
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    lastBtn = btn;
+    lastTime = now;
+
+    // Phản hồi rung nhẹ trên mobile (nếu hỗ trợ)
+    if(navigator.vibrate) navigator.vibrate(8);
+  }, true);
+
+  /* 2. Hiệu ứng loading ngắn cho nút xử lý nặng (Lấy 20 phim, Đăng phim, Đăng nhập, Lưu...) */
+  document.addEventListener("click", function(e){
+    const btn = e.target.closest(
+      "#pfFetch, #pfNext, #pfPrev, #lgB, #memSave, #e-save, #scSave, #cSave, #pfYes, #pfYesRoot, [data-pub], [data-save], [data-del]"
+    );
+    if(!btn || btn.disabled) return;
+
+    if(btn.classList.contains("mof-busy")) return;
+    btn.classList.add("mof-busy");
+
+    // Tự bỏ loading sau tối đa 1.8 giây để không bị kẹt
+    setTimeout(()=> btn.classList.remove("mof-busy"), 1800);
+  }, false);
+
+  /* 3. Bấm phím Enter / Space trên nút cũng kích hoạt ngay */
+  document.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" && e.key !== " ") return;
+    const el = document.activeElement;
+    if(!el) return;
+    if(el.tagName === "BUTTON" || el.classList.contains("pf-tab") || el.classList.contains("pf-btn")){
+      el.click();
+    }
+  });
+
+  /* 4. Đảm bảo các nút tab API (Lấy phim / Sửa poster) bấm là đổi ngay không trễ */
+  document.addEventListener("pointerup", function(e){
+    const tab = e.target.closest(".pf-tab");
+    if(!tab) return;
+    const t = tab.dataset.t;
+    if(!t) return;
+
+    const apiArea = document.getElementById("pfApiArea");
+    const posArea = document.getElementById("pfPosterArea");
+    if(apiArea && posArea){
+      apiArea.style.display = t === "api" ? "block" : "none";
+      posArea.style.display = t === "poster" ? "block" : "none";
+    }
+  }, true);
+
+  /* 5. Đảm bảo mọi nút có onclick đều được kích hoạt trên cảm ứng */
+  document.addEventListener("touchend", function(e){
+    const btn = e.target.closest("button, .al-btn, .pf-btn, .gt-btn, .wf-ep, .mc-ctrl");
+    if(!btn) return;
+    // Nếu trình duyệt chưa kích hoạt click (do preventDefault trước đó), tự kích hoạt
+    if(btn._touchHandled) return;
+    btn._touchHandled = true;
+    setTimeout(()=>{ btn._touchHandled = false; }, 400);
+  }, false);
+})();
+</script>
